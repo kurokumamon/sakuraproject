@@ -17,6 +17,7 @@
   - `002_push.sql`: メッセージ追加時に Edge Function `push` を呼ぶトリガー（値は `private.settings` に入っている。リポジトリ版はプレースホルダー）
   - `003_remove_pending_member.sql`: 未参加メンバーの削除 RPC
   - `004_calls.sql`: 通話（`calls` / `call_tokens`、`start_call` などの RPC、着信のプッシュ通知トリガー）。本番に適用済み
+  - `005_unsend_and_missed_calls.sql`: 親の送信取り消し（`unsend_message`、写真の削除権限、通知を「とりけされました」に置き換えるトリガー）、出られなかった電話をトークに記録、pg_cron で毎分 `private.expire_ringing()`。本番に適用済み
   - `supabase/functions/call`: 通話ページ用。トークンを確かめ、部屋と ICE サーバー（Cloudflare TURN）を返す。**JWT 検証オフ**でデプロイ（ログインなしで呼ぶため、トークンで確かめる）。シークレット `TURN_KEY_ID` / `TURN_KEY_API_TOKEN` は登録済み。DB には `SUPABASE_DB_URL` でつなぐ（API キーに頼らない）
   - `supabase/functions/push`: Web Push 送信。シークレット `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` / `WEBHOOK_SECRET` は Supabase に登録済み
   - Edge Function の JWT 検証はオンのまま。トリガーは legacy anon キーを Authorization に付けて呼んでいる → **legacy キーは 2027年初めに廃止予定なので、それまでに呼び出し方式を変える**
@@ -38,10 +39,10 @@
   - Edge Function のデプロイは `POST /v1/projects/{ref}/functions/deploy?slug=...`（multipart）、SQL は `POST /v1/projects/{ref}/database/query`
   - Node から通信するときは `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt`。WebSocket は `ws` ＋ `https-proxy-agent` が必要
 
-## 現在の状態（2026-11-15）
+## 現在の状態（2026-12-08）
 
-- できている: 親の登録・家族作成、招待QR／コードでの子供参加（QR から開いてホーム画面に追加すると自動参加）、1対1・家族グループのチャット、写真、既読、通知（iOS 16.4+）、未参加メンバーのスワイプ削除、最初の画面の使い方
-- 親は実機でログイン済み。子供の端末はこれから参加
+- できている: 親の登録・家族作成、招待QR／コードでの子供参加（QR から開いてホーム画面に追加すると自動参加）、1対1・家族グループのチャット、写真、既読、通知（iOS 16.4+）、未参加メンバーのスワイプ削除、最初の画面の使い方、親の送信取り消し（自分のメッセージを押す →「送信取り消し」。期限なし、相手の画面からもすぐ消える）
+- 親も子も実機で参加済み。子の端末（iOS 12）にはウェブのプッシュ通知がそもそもない。出られなかった電話はトークに残るので、アプリを開けば気づける
 
 ## ビデオ通話
 
