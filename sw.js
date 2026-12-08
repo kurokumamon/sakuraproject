@@ -7,12 +7,18 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
   let data = {};
   try { data = e.data ? e.data.json() : {}; } catch (_) {}
+  const options = {
+    body: data.body || 'あたらしいメッセージ',
+    icon: 'icon-180.png',
+    tag: data.tag,
+  };
+  // 送信取り消し: 同じ会話の通知を消して、「とりけされました」に置き換える (音は鳴らさない)
+  if (data.replace) options.silent = true;
   e.waitUntil(
-    self.registration.showNotification(data.title || 'さくらトーク', {
-      body: data.body || 'あたらしいメッセージ',
-      icon: 'icon-180.png',
-      tag: data.tag,
-    })
+    (data.replace && data.tag
+      ? self.registration.getNotifications({ tag: data.tag }).then((list) => list.forEach((n) => n.close()))
+      : Promise.resolve()
+    ).then(() => self.registration.showNotification(data.title || 'さくらトーク', options))
   );
 });
 

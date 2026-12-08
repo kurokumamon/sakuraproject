@@ -1,6 +1,6 @@
 // さくらトーク: 家族専用メッセンジャー (ビルド不要の静的 PWA)
 import { uuid } from './lib/compat.js?v=1'; // 古い iPhone 向けのおぎない (いちばん最初に読みこむ)
-import { createClient } from './lib/supa.js?v=2';
+import { createClient } from './lib/supa.js?v=3';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, VAPID_PUBLIC_KEY, CALL_URL } from './config.js?v=2';
 
 const app = document.getElementById('app');
@@ -401,6 +401,7 @@ async function viewHome() {
   const reload = () => { clearTimeout(timer); timer = setTimeout(load, 300); };
   state.channels.push(sb.channel('home')
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, reload)
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, reload)
     .subscribe());
   state.onVisible = load; // バックグラウンド中は接続が切れるので、戻ってきたら取り直す
   await load();
@@ -447,6 +448,7 @@ async function viewChat(convId, title, peer) {
   const names = Object.fromEntries(state.members.map((m) => [m.id, m.display_name]));
   let msgs = [];
   let reads = [];
+  let openMenu = null; // 「送信取り消し」を出しているメッセージ
   const seen = new Set();
 
   const list = h('div', { class: 'msgs' });
@@ -462,7 +464,7 @@ async function viewChat(convId, title, peer) {
     return reads.length > 2 ? `きどく ${n}  ` : 'きどく  ';
   }
 
-  function render() {
+  function render(keepScroll) {
     list.replaceChildren(...msgs.map((m) => {
       const mine = m.sender_id === me.id;
       const bubble = h('div', { class: 'bubble' });
@@ -474,12 +476,43 @@ async function viewChat(convId, title, peer) {
       } else {
         bubble.textContent = m.body;
       }
+      const canUnsend = mine && me.role === 'parent';
+      if (canUnsend) {
+        bubble.classList.add('tappable');
+        bubble.addEventListener('click', () => {
+          openMenu = openMenu === m.id ? null : m.id;
+          render(list.scrollTop);
+        });
+      }
       return h('div', { class: mine ? 'msg mine' : 'msg' },
         !mine && h('div', { class: 'who' }, names[m.sender_id] || '？'),
         bubble,
+        canUnsend && openMenu === m.id && h('button', { class: 'unsend', onclick: busy(() => unsend(m)) }, '送信取り消し'),
         h('div', { class: 'meta' }, readLabel(m) + fmtTime(m.created_at)));
     }));
-    toBottom();
+    if (keepScroll == null) toBottom(); else list.scrollTop = keepScroll;
+  }
+
+  // 親の送信取り消し: 写真のファイルも消してから、メッセージを消す。相手の画面からも消える
+  async function unsend(m) {
+    if (!confirm('このメッセージを取り消しますか？\nみんなの画面から消えます。')) return;
+    if (m.image_path) {
+      const { error } = await sb.storage.from('chat-images').remove([m.image_path]);
+      if (error) throw error;
+      imageUrls.delete(m.image_path);
+    }
+    const { error } = await sb.rpc('unsend_message', { msg_id: m.id });
+    if (error) throw error;
+    removeMsg(m.id);
+    toast('取り消しました');
+  }
+
+  function removeMsg(id) {
+    const before = msgs.length;
+    msgs = msgs.filter((x) => x.id !== id);
+    if (msgs.length === before) return;
+    if (openMenu === id) openMenu = null;
+    render(list.scrollTop);
   }
 
   // 既読位置は「見た中で最新のメッセージの時刻」(サーバー時刻) で記録する。端末の時計に頼らない
@@ -565,6 +598,9 @@ async function viewChat(convId, title, peer) {
     .on('postgres_changes',
       { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${convId}` },
       (p) => add(p.new))
+    // 取り消し (DELETE は絞りこみができず、id だけが届く)
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' },
+      (p) => { if (p.old && p.old.id != null) removeMsg(Number(p.old.id)); })
     .on('postgres_changes',
       { event: 'UPDATE', schema: 'public', table: 'conversation_members', filter: `conversation_id=eq.${convId}` },
       (p) => {

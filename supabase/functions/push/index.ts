@@ -17,11 +17,12 @@ Deno.serve(async (req) => {
     return new Response('forbidden', { status: 403 });
   }
 
-  const { title, body, tag, subs } = await req.json() as
-    { title?: string; body?: string; tag?: string; subs?: Sub[] };
+  const { title, body, tag, replace, subs } = await req.json() as
+    { title?: string; body?: string; tag?: string; replace?: boolean; subs?: Sub[] };
   if (!Array.isArray(subs)) return new Response('bad request', { status: 400 });
 
-  const payload = JSON.stringify({ title, body, tag });
+  // replace: 同じ tag の通知を音を鳴らさずに置き換える (送信取り消し用)
+  const payload = JSON.stringify({ title, body, tag, replace: !!replace });
   const gone: string[] = []; // 端末側で消えている購読 (アプリ削除など)
   let sent = 0;
 
